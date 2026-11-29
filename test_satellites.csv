@@ -1,0 +1,9 @@
+name,set,band,norad_id,start_date,reentry_date,start_altitude_km,inclination_deg,mass_kg,area_m2,mean_f107,actual_years,notes
+UARS,tuned,medium,,,,585,57.0,5900,20.0,,10.0,Values from v1 validation.py; fitted to this satellite
+ROSAT,tuned,medium,,,,560,53.0,2426,12.0,,10.5,Values from v1 validation.py; fitted to this satellite
+Tiangong-1,tuned,low,,,,380,42.8,8506,14.0,,6.5,Values from v1 validation.py; fitted to this satellite
+GOCE,tuned,low,,,,255,96.7,1077,5.4,,4.3,Values from v1 validation.py; fitted to this satellite
+RHESSI,unseen,,27370,,2023-04-19,,,299,,,,Mass from NASA "660 pounds". Retired 2018. Needs start altitude from CelesTrak history; area and mean F10.7 still needed
+Solar Maximum Mission,unseen,medium,,1980-02-14,1989-12-02,510,28.5,2315,,,,Altitude is launch orbit (508 x 512 km). Reboost history NOT verified. Area and mean F10.7 needed
+ERS-2,unseen,medium,,,,573,,,,,,Altitude after 2011 lowering per ESA. Needs mass; exact start and reentry dates (reentry mid-Feb 2024 per ESA); area; mean F10.7
+ERBS,unseen,medium,,,2023-01-08,,,2449,,,,Perigee lowered by more than 50 km in 2002 so use only data after that burn. Needs start altitude from TLEs; area; mean F10.7
