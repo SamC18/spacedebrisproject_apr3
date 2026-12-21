@@ -1,0 +1,3 @@
+Run time: 2026-12-20T13:09:46
+Solar F10.7: 84.0
+Model folder: C:\Users\samch\Downloads\spacedebrisproject_apr3-pre-test-v1\spacedebrisproject_apr3-pre-test-v1

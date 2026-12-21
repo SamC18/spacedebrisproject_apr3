@@ -1,0 +1,23 @@
+Name,band,altitude_km,mass_kg,area_m2,predicted_years,real_years,signed_error_pct,abs_error_pct,estimated_values
+Kosmos-1500,medium,509.6,1900.0,12.0,5.41,5.0,8.2,8.2,False
+ExoCube,medium,525.5,4.0,0.03,5.36,5.0,7.1,7.1,False
+Kosmos-1356,medium,452.7,1750.0,4.16,8.86,5.0,77.2,77.2,False
+Pegasus,medium,499.4,2.0,0.02,3.1,5.0,-38.0,38.0,False
+CYGNSS FM06,medium,521.3,29.0,0.1728,6.45,5.0,29.0,29.0,False
+Shaonian Xing,medium,494.4,2.0,0.02,2.96,5.0,-40.8,40.8,False
+Kosmos-1733,medium,513.1,1750.0,4.16,14.87,5.0,197.5,197.5,False
+Pearl White 1,medium,541.2,10.0,0.06,8.01,5.0,60.2,60.2,True
+MicroDragon,medium,499.3,50.0,0.25,6.2,5.0,23.9,23.9,False
+Lemur-2-ChristinaHolt,medium,576.9,4.6,0.03,6.95,5.0,38.9,38.9,False
+Prometheus 2.3,medium,575.0,2.0,0.01,9.34,5.0,86.8,86.8,False
+Buccaneer-RMM,high,634.0,3.98,0.03,8.46,5.0,69.1,69.1,False
+Lishui 1-01,high,728.3,4.0,0.03,31.55,5.0,531.1,531.1,True
+ALMASat,high,642.3,12.0,0.09,9.33,5.0,86.5,86.5,False
+APEX,high,733.7,261.0,3.0,21.79,5.0,335.6,335.6,False
+SPROUT,high,606.1,7.1,0.04,8.59,5.0,71.7,71.7,False
+SURCAL 6?,high,687.0,5.0,0.04,16.98,5.0,239.6,239.6,True
+Xiaoxiang-1 07 xing,high,600.4,10.0,0.06,7.67,5.0,53.3,53.3,False
+Naro Scientific Satellite,high,753.5,100.0,0.96,32.93,5.0,558.3,558.3,False
+Hitchhiker II,high,704.7,95.0,0.24,74.82,5.0,1396.5,1396.5,False
+CanX-7,high,681.3,8.0,0.034,28.71,5.0,474.2,474.2,False
+C/NOFS,high,615.9,384.0,2.8,7.27,5.0,45.4,45.4,False
