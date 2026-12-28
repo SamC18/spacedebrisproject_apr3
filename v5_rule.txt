@@ -1,0 +1,11 @@
+v5 pass rule (written before v5 was built)
+
+Hidden satellites: v5_hidden_high.csv and v5_hidden_fell.csv (never used for practice).
+
+1. High satellites (600-800 km): for each one, guess how many km it sank.
+   v5's typical miss (median percent) must be smaller than v4's AND the old model's.
+   A model's sinking speed = 1 km / (years from height h - years from height h-1).
+2. Fallen satellites: v5's average error must not be bigger than v4's.
+
+Both pass: use v5 (and only trust it up to 800 km for sinking).
+Either fails: use v4 up to 600 km and the old model above. Stop.
