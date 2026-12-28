@@ -10,14 +10,13 @@ Uses sgp4 >= 2.7 which correctly handles NORAD catalog IDs > 99,999
 Approach:
   1. Fetch TLE for the target satellite from Celestrak by NORAD ID
   2. Fetch a tracked-object catalog (a named group, e.g. LEO debris)
-  3. Propagate every TIME_STEP_MIN minutes over the requested window
-  4. At each step, compute ECI distance between target and every catalog object
-  5. Record events where distance < threshold_km
-  6. Keep the single closest-approach event per catalog object
-  7. Return events sorted by miss distance (closest first)
+  3. Rough pass: check every COARSE_STEP_SEC seconds and use the relative
+     velocity to flag any object that could come within the threshold
+  4. Close-up: re-check each flagged moment every second to find the real
+     closest distance and time
+  5. Keep the single closest-approach event per catalog object
+  6. Return events sorted by miss distance (closest first)
  
-Performance note: on an e2-medium VM, propagating 500 objects × 144 steps
-(24 h at 10-min intervals) takes < 2 seconds using SatrecArray vectorisation.
 """
  
 import os
@@ -29,7 +28,8 @@ from datetime import datetime, timezone, timedelta
  
 # ── Constants ─────────────────────────────────────────────────────────────────
  
-TIME_STEP_MIN = 10          # propagation step in minutes
+COARSE_STEP_SEC = 60        # rough-pass spacing
+SCREEN_MARGIN_KM = 15.0     # covers orbit curvature within half a rough step
 MAX_CATALOG_OBJECTS = 600   # cap to keep response fast on e2-medium
  
 # Celestrak TLE group URLs.
@@ -210,32 +210,80 @@ def eci_position(satrec: Satrec, dt: datetime) -> np.ndarray | None:
     return np.array(r)   # km in ECI frame
  
  
-def eci_positions_array(satrecs: list[Satrec], dt: datetime) -> np.ndarray:
-    """
-    Vectorised: propagate a list of Satrec objects to dt.
-    Returns (N, 3) array. Rows with errors become NaN.
-    """
-    jd, fr = jday(dt.year, dt.month, dt.day,
-                  dt.hour, dt.minute, dt.second + dt.microsecond / 1e6)
-    sat_array = SatrecArray(satrecs)
-    jd_arr  = np.full(1, jd)
-    fr_arr  = np.full(1, fr)
-    e, r, v = sat_array.sgp4(jd_arr, fr_arr)   # e: (N,1), r: (N,1,3)
-    positions = r[:, 0, :]                        # (N, 3)
-    # Zero out failed propagations
-    failed = e[:, 0] != 0
-    positions[failed] = np.nan
-    return positions
- 
- 
 def altitude_from_eci(pos_km: np.ndarray) -> float:
     """Compute altitude above Earth's surface from ECI position vector."""
     R_EARTH_KM = 6378.137
     return float(np.linalg.norm(pos_km) - R_EARTH_KM)
  
  
+# ── Close-approach search ──────────────────────────────────────────────────────
+
+def _closest_on_line(dr, dv, limit_sec):
+    """
+    Closest distance if the two objects moved in straight lines for up to
+    limit_sec either side of a sample. Returns (distance_km, offset_sec).
+    """
+    speed_sq = np.sum(dv * dv, axis=-1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        tau = np.where(speed_sq > 0, -np.sum(dr * dv, axis=-1) / speed_sq, 0.0)
+    tau = np.clip(tau, -limit_sec, limit_sec)
+    return np.linalg.norm(dr + dv * tau[..., None], axis=-1), tau
+
+
+def closest_approaches(target: Satrec, others: list[Satrec], start: datetime,
+                       hours: float, threshold_km: float) -> dict:
+    """
+    Closest approach under threshold_km for each object in `others`.
+    Returns {index: (miss_km, seconds_after_start, target_r, other_r, rel_speed_km_s)}.
+    """
+    if not others:
+        return {}
+    jd0, fr0 = jday(start.year, start.month, start.day, start.hour,
+                    start.minute, start.second + start.microsecond / 1e6)
+    end_sec = hours * 3600.0
+
+    def propagate(sat, secs):
+        e, r, v = sat.sgp4_array(np.full(len(secs), jd0), fr0 + secs / 86400.0)
+        r[e != 0] = np.nan
+        return r, v
+
+    # 1. Rough pass, in chunks so memory stays small
+    coarse = np.append(np.arange(0.0, end_sec, COARSE_STEP_SEC), end_sec)
+    array = SatrecArray(others)
+    flagged = {}
+    for c in range(0, len(coarse), 120):
+        secs = coarse[c:c + 120]
+        t_r, t_v = propagate(target, secs)
+        e, r, v = array.sgp4(np.full(len(secs), jd0), fr0 + secs / 86400.0)
+        r[e != 0] = np.nan
+        dist, _ = _closest_on_line(r - t_r, v - t_v, COARSE_STEP_SEC / 2)
+        for i, k in zip(*np.nonzero(dist < threshold_km + SCREEN_MARGIN_KM)):
+            flagged.setdefault(int(i), []).append(float(secs[k]))
+
+    # 2. Close-up: one-second samples around every flagged moment
+    offsets = np.arange(-COARSE_STEP_SEC / 2, COARSE_STEP_SEC / 2 + 1)
+    best = {}
+    for i, moments in flagged.items():
+        for moment in moments:
+            secs = np.clip(moment + offsets, 0.0, end_sec)
+            t_r, t_v = propagate(target, secs)
+            r, v = propagate(others[i], secs)
+            dist, tau = _closest_on_line(r - t_r, v - t_v, 0.5)
+            # never step outside the requested window
+            tau = np.clip(secs + tau, 0.0, end_sec) - secs
+            dist = np.linalg.norm((r - t_r) + (v - t_v) * tau[:, None], axis=1)
+            if np.all(np.isnan(dist)):
+                continue
+            k = int(np.nanargmin(dist))
+            if dist[k] < threshold_km and (i not in best or dist[k] < best[i][0]):
+                best[i] = (float(dist[k]), float(secs[k] + tau[k]),
+                           t_r[k] + t_v[k] * tau[k], r[k] + v[k] * tau[k],
+                           float(np.linalg.norm(v[k] - t_v[k])))
+    return best
+
+
 # ── Conjunction Detection ──────────────────────────────────────────────────────
- 
+
 def find_conjunctions(
     norad_id: int,
     hours: float = 24.0,
@@ -316,58 +364,17 @@ def find_conjunctions(
     print(f"[Conjunction] Scanning {n_objects} objects over {hours:.0f} hours "
           f"(threshold {threshold_km} km)")
  
-    # ── 3. Propagate and scan ────────────────────────────────────────────────
-    n_steps = int(hours * 60 / TIME_STEP_MIN)
-    time_steps = [now + timedelta(minutes=i * TIME_STEP_MIN) for i in range(n_steps)]
- 
-    # Track closest approach per catalog object: {index: (min_dist, time, target_pos, cat_pos)}
-    best_approach: dict[int, tuple] = {}
- 
-    for dt in time_steps:
-        # Propagate target
-        t_pos = eci_position(target_satrec, dt)
-        if t_pos is None:
-            continue
- 
-        # Propagate all catalog objects (vectorised)
-        cat_positions = eci_positions_array(catalog_satrecs, dt)   # (N, 3)
- 
-        # Compute distances
-        diff = cat_positions - t_pos        # (N, 3)  broadcasting
-        dists = np.linalg.norm(diff, axis=1)  # (N,)
- 
-        # Find objects below threshold
-        close_mask = dists < threshold_km
-        close_indices = np.where(close_mask)[0]
- 
-        for idx in close_indices:
-            dist = float(dists[idx])
-            if idx not in best_approach or dist < best_approach[idx][0]:
-                # Relative velocity (approximate): difference of velocities
-                # We'll compute a rough radial closing speed from position change
-                best_approach[idx] = (dist, dt, t_pos.copy(), cat_positions[idx].copy())
- 
+    # ── 3. Find closest approaches ───────────────────────────────────────────
+    best_approach = closest_approaches(target_satrec, catalog_satrecs,
+                                       now, hours, threshold_km)
+
     # ── 4. Build results ─────────────────────────────────────────────────────
     conjunctions = []
-    for idx, (miss_dist, tca_time, t_pos, c_pos) in best_approach.items():
-        cat_alt = altitude_from_eci(c_pos) if not np.any(np.isnan(c_pos)) else None
- 
-        # Rough relative speed: use orbital speeds at these altitudes
-        # v ≈ sqrt(GM/r), GM = 398600.4418 km³/s²
-        GM = 398600.4418
-        r_target = float(np.linalg.norm(t_pos))
-        r_cat    = float(np.linalg.norm(c_pos)) if not np.any(np.isnan(c_pos)) else r_target
-        v_target = np.sqrt(GM / r_target)  # km/s
-        v_cat    = np.sqrt(GM / r_cat)
-        rel_speed = abs(v_target - v_cat) * 1000  # m/s (approximate — same-direction orbits)
-        # For head-on (retrograde): rel_speed ≈ v_target + v_cat ≈ 15 km/s
-        # For co-planar same direction: much smaller
-        # Flag which regime
-        if rel_speed < 500:   # likely co-planar
-            rel_speed_note = f"~{rel_speed:.0f} m/s (co-planar estimate)"
-        else:
-            rel_speed_note = f"~{rel_speed:.0f} m/s"
- 
+    for idx, (miss_dist, tca_sec, _, c_pos, speed_km_s) in best_approach.items():
+        tca_time = now + timedelta(seconds=tca_sec)
+        cat_alt = altitude_from_eci(c_pos)
+        rel_speed_note = f"~{speed_km_s * 1000:.0f} m/s"
+
         # Time to closest approach from now
         minutes_until_tca = (tca_time - now).total_seconds() / 60
  
@@ -415,7 +422,7 @@ def find_conjunctions(
             "objects_scanned":    n_objects,
             "time_window_hours":  hours,
             "threshold_km":       threshold_km,
-            "time_step_min":      TIME_STEP_MIN,
+            "coarse_step_sec":    COARSE_STEP_SEC,
             "scan_start_utc":     now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "scan_end_utc":       (now + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "data_source":        data_source,
