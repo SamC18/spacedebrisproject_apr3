@@ -1,0 +1,39 @@
+name: Update orbit data
+
+on:
+  schedule:
+    - cron: "23 10 * * *"   # once a day, 10:23 UTC
+  workflow_dispatch:        # adds a "Run workflow" button
+
+permissions:
+  contents: write           # lets this job save the new file
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download fresh data from CelesTrak
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 \
+            "https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=tle" \
+            --output new.tle
+
+      - name: Make sure the download is real orbit data
+        run: |
+          count=$(grep -c '^1 ' new.tle || true)
+          echo "Found $count objects"
+          test "$count" -ge 100
+          grep -q '^1 25544U' new.tle   # the ISS must be in it
+
+      - name: Save it if it changed
+        run: |
+          mv new.tle tle_visual.tle
+          if git diff --quiet -- tle_visual.tle; then
+            echo "No change"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Daily orbit data update [skip netlify]" -- tle_visual.tle
+          git push
