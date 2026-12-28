@@ -1,5 +1,6 @@
 from dashboard import get_dashboard_data
 from kessler import run_cascade_simulation
+from decay_v5 import predict_v5_years
 from conjunction import find_conjunctions, CATALOG_GROUPS
 from maneuver import optimize_avoidance_maneuver
 from fastapi import FastAPI, HTTPException
@@ -62,7 +63,7 @@ def analyze_v2(data: SatelliteInput):
         calc  = RiskCalculator(data.mass, data.area, data.altitude,
                                data.inclination, data.mission_years)
         dv    = calc.calculate_delta_v()
-        decay = calc.predict_decay_years()
+        decay = predict_v5_years(calc.altitude, calc.area_to_mass)
         plot  = ""
         try:
             plot = calc.generate_3d_orbit_plot()
@@ -94,7 +95,7 @@ def analyze_v3(data: SatelliteInput):
                                data.inclination, data.mission_years)
         coll  = calc.calculate_collision_probabilities()
         dv    = calc.calculate_delta_v()
-        decay = calc.predict_decay_years()
+        decay = predict_v5_years(calc.altitude, calc.area_to_mass)
         fuel  = calc.calculate_fuel_mass(dv)
         risk  = calc.get_risk_assessment()
         orbit_plot = flux_plot = ""

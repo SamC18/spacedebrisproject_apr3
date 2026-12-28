@@ -1,5 +1,6 @@
 from calculations import RiskCalculator
 from solar_weather import get_space_weather
+from decay_v5 import predict_v5_years
 import datetime
 
 DASHBOARD_SATELLITES = [
@@ -41,7 +42,7 @@ def get_dashboard_data():
                 altitude=sat["altitude_km"], inclination=sat["inclination"],
                 mission_years=sat["mission_years"]
             )
-            decay_years    = calc.predict_decay_years()
+            decay_years    = predict_v5_years(calc.altitude, calc.area_to_mass)
             collision_data = calc.calculate_collision_probabilities()
             delta_v        = calc.calculate_delta_v()
             compliant      = decay_years <= 25
