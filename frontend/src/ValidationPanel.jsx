@@ -49,7 +49,7 @@ export default function ValidationPanel() {
     <div>
       <div style={card}>
         <h2 style={{ color: '#fff', margin: '0 0 8px', fontSize: 22 }}>Model Validation — Predictions vs Reality</h2>
-        <p style={{ color: '#94a3b8', fontSize: 14, margin: '0 0 20px' }}>We check our decay model against real satellites with known reentry dates. The model was calibrated on these reentries, so this shows it fits real data, not independent proof.</p>
+        <p style={{ color: '#94a3b8', fontSize: 14, margin: '0 0 20px' }}>These five satellites were used to build our old model. The current model (v5) was not built to match them, and it can be far off on some. It also uses today's Sun activity, not the Sun of the year each satellite was measured.</p>
         <button onClick={runValidation} disabled={loading} style={{ padding: '12px 32px', borderRadius: 12, border: 'none', background: loading ? '#475569' : 'linear-gradient(135deg,#06b6d4,#3b82f6)', color: '#fff', fontWeight: 700, fontSize: 16, cursor: loading ? 'not-allowed' : 'pointer' }}>
           {loading ? `Running... (${progress} / ${HISTORICAL_SATELLITES.length})` : 'Run Validation'}
         </button>
@@ -118,7 +118,7 @@ export default function ValidationPanel() {
       {results && (
         <div style={card}>
           <h3 style={{ color: '#fff', margin: '0 0 10px', fontSize: 15 }}>How this works</h3>
-          <p style={{ color: '#94a3b8', fontSize: 13, margin: 0, lineHeight: 1.7 }}>Our model uses altitude-dependent atmospheric drag coefficients calibrated to these reentries and scaled by solar activity (F10.7). For each satellite we call our /v3/analyze API with orbital parameters from a known measurement date, then compare predicted decay against the actual reentry year. Envisat remains in orbit — our model correctly predicts a very long lifetime at 790 km altitude.</p>
+          <p style={{ color: '#94a3b8', fontSize: 13, margin: 0, lineHeight: 1.7 }}>Model v5 estimates decay from altitude, body size, mass and the past 12 months of solar activity (F10.7). In a final test on satellites it had not practiced on, it was much better than earlier models at how fast high satellites sink (typical miss 43%), but worse than our v4 model on satellites that fell (average miss 71% against 52%, 22 satellites). It did not pass both of our test rules. Treat every prediction as an estimate.</p>
         </div>
       )}
 

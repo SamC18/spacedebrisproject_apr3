@@ -113,7 +113,7 @@ function Analyzer() {
         <h2 style={{ color: '#fff', marginBottom: 25, fontSize: 24 }}>Mission Parameters</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 20 }}>
           {field('Spacecraft Mass',      'mass',          'kg')}
-          {field('Cross-sectional Area', 'area',          'm2')}
+          {field('Body Area (no solar panels)', 'area',   'm2')}
           {field('Altitude',             'altitude',      'km')}
           {field('Inclination',          'inclination',   'deg')}
           {field('Mission Duration',     'mission_years', 'yr')}
@@ -157,7 +157,7 @@ function Analyzer() {
 
       {result && apiVersion === 'v2' && (
         <div style={{ background: 'rgba(255,255,255,.95)', borderRadius: 20, padding: 35, color: '#1e293b' }}>
-          <h2 style={{ fontSize: 28, marginBottom: 20 }}>Results (Legacy)</h2>
+          <h2 style={{ fontSize: 28, marginBottom: 20 }}>Results (Legacy)</h2><p style={{ fontSize: 13, color: '#64748b', marginBottom: 20 }}>Decay time is an estimate from model v5 and can be far off. Above 800 km it has not been checked well. 999 means longer than the model can say.</p>
           <p><strong>Delta-v for disposal:</strong> {result.delta_v_for_disposal_m_s} m/s</p>
           <p><strong>Natural decay:</strong> {result.predicted_natural_decay_years} years</p>
           <p><strong>IADC 25-yr rule:</strong> {result.complies_with_25_year_rule ? ' PASS' : ' FAIL'}</p>
@@ -170,7 +170,7 @@ function Analyzer() {
 
       {result && apiVersion === 'v3' && result.collision_risk && (
         <div style={{ background: 'rgba(255,255,255,.95)', borderRadius: 20, padding: 35, color: '#1e293b' }}>
-          <h2 style={{ fontSize: 28, marginBottom: 30 }}>Mission Risk Assessment Report</h2>
+          <h2 style={{ fontSize: 28, marginBottom: 30 }}>Mission Risk Assessment Report</h2><p style={{ fontSize: 13, color: '#64748b', marginBottom: 20 }}>Decay time is an estimate from model v5 and can be far off. Above 800 km it has not been checked well. 999 means longer than the model can say.</p>
 
           {form.norad_id && (
             <p style={{ marginBottom: 20, background: '#dbeafe', padding: 12, borderRadius: 8 }}>
