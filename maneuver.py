@@ -6,19 +6,11 @@ approach), this module computes the minimum-fuel impulsive burn needed to
 increase the miss distance above a safe threshold.
 
 Physics approach:
-  - Two-body orbital mechanics (Earth as point mass)
-  - Vis-viva equation: v = sqrt(GM * (2/r - 1/a))
-  - Impulsive delta-V in three directions: prograde, radial, normal
-  - Burns are evaluated at current time (immediate burn model)
-  - Miss distance improvement estimated via linear mapping of delta-V to
-    cross-track displacement over the time to TCA
+  - Circular starting orbit, one instant burn made now
+  - Movement by the time of closest approach from the Clohessy-Wiltshire equations
+  - Burns in four directions: prograde, retrograde, radial, normal
 
 All math uses numpy only. No GPU required.
-
-Key scientific claims this enables:
-  "We compute minimum-fuel collision avoidance maneuvers using impulsive
-   delta-V burns based on two-body orbital mechanics and the vis-viva
-   equation — the same physics used by mission operators at ESA and NASA."
 """
 
 import numpy as np
@@ -65,55 +57,33 @@ def delta_v_hohmann_raise(altitude_km: float, delta_alt_km: float) -> float:
     return abs(v_transfer - v_circular)   # km/s
 
 
-def miss_distance_from_dv(
+def movement_from_dv(
     dv_km_s: float,
     minutes_to_tca: float,
     altitude_km: float,
     burn_direction: str,
 ) -> float:
     """
-    Estimate the new miss distance after applying a delta-V burn.
+    How far (km) a burn made now puts the satellite from where it would
+    otherwise have been at the time of closest approach.
 
-    Physics model:
-      - Prograde/retrograde burn: changes semi-major axis → over time-to-TCA,
-        the satellite drifts along-track. Along-track drift ≈ 3 * dv * t (km)
-        (first-order CW equations, Clohessy-Wiltshire)
-      - Radial burn: produces cross-track and along-track components.
-        Radial displacement ≈ 2 * dv * t (approximate)
-      - Normal burn: directly changes inclination → cross-track displacement
-        ≈ dv * t (perpendicular to orbital plane)
-
-    t = time to TCA in seconds
-    Returns estimated miss distance in km.
+    Clohessy-Wiltshire equations for an instant burn from a circular orbit.
+    n = mean motion (rad/s), t = seconds until closest approach.
     """
-    t = minutes_to_tca * 60.0   # convert to seconds
-    v_orb = orbital_velocity(altitude_km)   # km/s
+    t = minutes_to_tca * 60.0
+    n = 2 * np.pi / orbital_period(altitude_km)
+    s, c = np.sin(n * t), np.cos(n * t)
 
-    if burn_direction == "prograde":
-        # CW along-track drift: x(t) ≈ 3 * n * dv * t^2 / 2
-        # Simplified: drift ≈ 3 * dv * t for t << period
-        n = 2 * np.pi / orbital_period(altitude_km)   # mean motion rad/s
-        drift_km = 3.0 * n * dv_km_s * t**2 / 2.0
-        return drift_km
-
-    elif burn_direction == "retrograde":
-        n = 2 * np.pi / orbital_period(altitude_km)
-        drift_km = 3.0 * n * dv_km_s * t**2 / 2.0
-        return drift_km
-
-    elif burn_direction == "radial":
-        # Radial burn → elliptical perturbation, cross-track displacement
-        displacement_km = 2.0 * dv_km_s * t
-        return displacement_km
-
-    elif burn_direction == "normal":
-        # Normal burn → inclination change → cross-track separation
-        # delta_i ≈ dv / v_orbital (rad)
-        delta_i = dv_km_s / v_orb   # radians
-        r = R_EARTH + altitude_km
-        cross_track_km = r * delta_i   # arc length
-        return cross_track_km
-
+    if burn_direction in ("prograde", "retrograde"):
+        up    = 2.0 * dv_km_s / n * (1.0 - c)
+        along = 4.0 * dv_km_s / n * s - 3.0 * dv_km_s * t
+        return float(np.hypot(up, along))
+    if burn_direction == "radial":
+        up    = dv_km_s / n * s
+        along = -2.0 * dv_km_s / n * (1.0 - c)
+        return float(np.hypot(up, along))
+    if burn_direction == "normal":
+        return float(abs(dv_km_s / n * s))
     return 0.0
 
 
@@ -122,57 +92,33 @@ def find_minimum_dv_burn(
     minutes_to_tca: float,
     current_miss_km: float,
     target_miss_km: float = SAFE_MISS_DISTANCE_KM,
-) -> dict:
+) -> list:
     """
-    Find the minimum delta-V burn in each direction that raises miss distance
-    from current_miss_km to target_miss_km.
+    Smallest burn in each direction that moves the satellite far enough.
 
-    Uses binary search over delta-V magnitude for each burn direction.
-    Returns the best (minimum dv) option.
+    Only the size of the current miss is known, not which side the other object
+    is on, so the satellite must move target + current miss. The reported
+    new miss is the movement minus the current miss (an estimate).
     """
-    directions = ["prograde", "retrograde", "radial", "normal"]
+    needed_km = target_miss_km + current_miss_km
+    max_dv = 0.5   # km/s
     results = []
 
-    for direction in directions:
-        # Binary search: find dv such that miss_distance_from_dv >= target_miss_km
-        dv_low  = 0.0
-        dv_high = 0.5   # km/s = 500 m/s upper bound
-
-        # Check if even 500 m/s is enough
-        max_miss = miss_distance_from_dv(dv_high, minutes_to_tca, altitude_km, direction)
-        if max_miss < target_miss_km:
-            # Can't achieve safe miss distance with this burn direction
-            results.append({
-                "direction": direction,
-                "dv_km_s": dv_high,
-                "dv_m_s": dv_high * 1000,
-                "achievable": False,
-                "new_miss_km": round(max_miss, 2),
-            })
-            continue
-
-        # Binary search for minimum dv
-        for _ in range(50):   # 50 iterations → precision < 0.001 m/s
-            dv_mid = (dv_low + dv_high) / 2.0
-            miss = miss_distance_from_dv(dv_mid, minutes_to_tca, altitude_km, direction)
-            if miss < target_miss_km:
-                dv_low = dv_mid
-            else:
-                dv_high = dv_mid
-
-        dv_solution = dv_high
-        new_miss = miss_distance_from_dv(dv_solution, minutes_to_tca, altitude_km, direction)
-
+    for direction in ["prograde", "retrograde", "radial", "normal"]:
+        # movement grows in direct proportion to the size of the burn
+        per_unit = movement_from_dv(1.0, minutes_to_tca, altitude_km, direction)
+        achievable = per_unit * max_dv >= needed_km
+        dv = needed_km / per_unit if achievable else max_dv
         results.append({
             "direction":   direction,
-            "dv_km_s":     round(dv_solution, 6),
-            "dv_m_s":      round(dv_solution * 1000, 3),
-            "achievable":  True,
-            "new_miss_km": round(new_miss, 2),
+            "dv_km_s":     round(dv, 7),
+            "dv_m_s":      round(dv * 1000, 3),
+            "achievable":  bool(achievable),
+            "new_miss_km": round(max(0.0, per_unit * dv - current_miss_km), 2),
         })
 
-    # Sort by dv_m_s ascending (minimum fuel first)
-    results.sort(key=lambda x: x["dv_m_s"])
+    # Burns that work come first (cheapest first), then the closest to working
+    results.sort(key=lambda x: (not x["achievable"], x["dv_m_s"], -x["new_miss_km"]))
     return results
 
 
@@ -194,30 +140,10 @@ def fuel_mass_required(dv_m_s: float, spacecraft_mass_kg: float,
 
 
 def burn_timing_recommendation(minutes_to_tca: float) -> dict:
-    """
-    Recommend when to execute the burn for maximum efficiency.
-
-    Rules of thumb:
-    - Normal burns: execute immediately (cross-track buildup needs maximum time)
-    - Prograde/retrograde: execute at next orbital node or periapsis for
-      efficiency, but for conjunction avoidance, immediate is usually required
-    - If TCA < 30 min: execute immediately regardless
-    - If TCA > 120 min: slight delay acceptable to wait for better geometry
-    """
-    if minutes_to_tca < 30:
-        timing = "IMMEDIATE"
-        note = "TCA < 30 min: execute burn NOW. No time for orbital geometry optimization."
-    elif minutes_to_tca < 90:
-        timing = "IMMEDIATE"
-        note = "Execute burn as soon as spacecraft is in contact with ground station."
-    elif minutes_to_tca < 240:
-        timing = "SOON"
-        note = "Execute within next 30 min for maximum miss distance improvement."
-    else:
-        timing = "PLANNED"
-        note = "Sufficient time to optimize burn geometry. Consider executing at next periapsis."
-
-    return {"timing": timing, "note": note, "minutes_to_tca": round(minutes_to_tca, 1)}
+    """The burn sizes assume an immediate burn, so the advice must say so."""
+    note = ("These numbers assume the burn happens now. Waiting changes how much "
+            "is needed, so compute again with the new time.")
+    return {"timing": "IMMEDIATE", "note": note, "minutes_to_tca": round(minutes_to_tca, 1)}
 
 
 # ── Main optimizer function ────────────────────────────────────────────────────
@@ -348,10 +274,10 @@ def optimize_avoidance_maneuver(
         "safe_threshold_km": target_miss_km,
 
         "science_note": (
-            "Delta-V computed using two-body orbital mechanics and the "
-            "Clohessy-Wiltshire (CW) equations for relative motion. "
-            "Fuel mass from Tsiolkovsky rocket equation with Isp="
-            f"{isp_s}s (monopropellant hydrazine)."
+            "Estimate only. Movement uses the Clohessy-Wiltshire equations for a "
+            "circular orbit. The other object's direction is not known here, so the "
+            "new miss distance is not guaranteed. Fuel uses the Tsiolkovsky rocket "
+            f"equation with Isp={isp_s}s."
         ),
     }
 
